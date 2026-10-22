@@ -164,9 +164,7 @@ func TestWorkspace_allCommands_pluggableStateStore(t *testing.T) {
 	}
 
 	//// List Workspaces
-	ui = testUiWrapped(t)
 	view, done = testView(t)
-	meta.Ui = ui
 	meta.View = view
 	meta.WorkingDir = workdir.NewDir(".")
 	listCmd := &WorkspaceListCommand{
@@ -182,9 +180,7 @@ func TestWorkspace_allCommands_pluggableStateStore(t *testing.T) {
 	}
 
 	//// Select Workspace
-	ui = testUiWrapped(t)
-	view, _ = testView(t)
-	meta.Ui = ui
+	view, done = testView(t)
 	meta.View = view
 	selCmd := &WorkspaceSelectCommand{
 		Meta: meta,
@@ -192,18 +188,17 @@ func TestWorkspace_allCommands_pluggableStateStore(t *testing.T) {
 	selectedWorkspace := preExistingState
 	args = []string{selectedWorkspace}
 	code = selCmd.Run(args)
+	output := done(t)
 	if code != 0 {
-		t.Fatalf("bad: %d\n\n%s\n%s", code, ui.ErrorWriter, ui.OutputWriter)
+		t.Fatalf("bad: %d\n\n%s", code, output.All())
 	}
 	expectedMsg = fmt.Sprintf("Switched to workspace %q.", selectedWorkspace)
-	if !strings.Contains(ui.OutputWriter.String(), expectedMsg) {
-		t.Errorf("unexpected output, expected %q, but got:\n%s", expectedMsg, ui.OutputWriter)
+	if !strings.Contains(output.All(), expectedMsg) {
+		t.Errorf("unexpected output, expected %q, but got:\n%s", expectedMsg, output.All())
 	}
 
 	//// Show Workspace
-	ui = testUiWrapped(t)
 	view, done = testView(t)
-	meta.Ui = ui
 	meta.View = view
 	showCmd := &WorkspaceShowCommand{
 		Meta: meta,
@@ -224,19 +219,24 @@ func TestWorkspace_allCommands_pluggableStateStore(t *testing.T) {
 	}
 
 	//// Delete Workspace
-	ui = testUiWrapped(t)
-	meta.Ui = ui
+	view, done = testView(t)
+	meta.View = view
 	deleteCmd := &WorkspaceDeleteCommand{
 		Meta: meta,
 	}
-	args = []string{newWorkspace}
+	args = []string{
+		"-no-color",
+		newWorkspace,
+	}
 	code = deleteCmd.Run(args)
 	if code != 0 {
-		t.Fatalf("bad: %d\n\n%s\n%s", code, ui.ErrorWriter, ui.OutputWriter)
+		t.Fatalf("bad: %d\n\n%s", code, done(t).All())
 	}
+
 	expectedMsg = fmt.Sprintf("Deleted workspace %q!\n", newWorkspace)
-	if !strings.Contains(ui.OutputWriter.String(), expectedMsg) {
-		t.Errorf("unexpected output, expected %q, but got:\n%s", expectedMsg, ui.OutputWriter)
+	output = done(t)
+	if !strings.Contains(output.Stdout(), expectedMsg) {
+		t.Errorf("unexpected output, expected %q, but got:\n%s", expectedMsg, output.Stdout())
 	}
 }
 
@@ -361,14 +361,13 @@ func TestWorkspace_createAndChange(t *testing.T) {
 
 	selCmd := &WorkspaceSelectCommand{}
 	args = []string{backend.DefaultStateName}
-	ui = testUiWrapped(t)
+	view, done := testView(t)
 	selCmd.Meta = Meta{
-		Ui:         ui,
 		View:       view,
 		WorkingDir: workdir.NewDir("."),
 	}
 	if code := selCmd.Run(args); code != 0 {
-		t.Fatalf("bad: %d\n\n%s", code, ui.ErrorWriter)
+		t.Fatalf("bad: %d\n\n%s", code, done(t).All())
 	}
 
 	current, _ = newCmd.Workspace()
@@ -405,20 +404,18 @@ func TestWorkspace_cannotCreateOrSelectEmptyStringWorkspace(t *testing.T) {
 		t.Errorf("missing expected error message\nwant substring: %s\ngot:\n%s", want, got)
 	}
 
-	ui := testUiWrapped(t)
-	view, _ = testView(t)
+	view, done = testView(t)
 	selectCmd := &WorkspaceSelectCommand{
 		Meta: Meta{
-			Ui:         ui,
 			View:       view,
 			WorkingDir: workdir.NewDir("."),
 		},
 	}
 	if code := selectCmd.Run(args); code == 0 {
-		t.Fatalf("expected failure when trying to select the the \"\" workspace.\noutput: %s", ui.OutputWriter)
+		t.Fatalf("expected failure when trying to select the the \"\" workspace.\noutput: %s", done(t).All())
 	}
 
-	gotStderr = ui.ErrorWriter.String()
+	gotStderr = done(t).Stderr()
 	if want, got := `The workspace name "" is not allowed`, gotStderr; !strings.Contains(got, want) {
 		t.Errorf("missing expected error message\nwant substring: %s\ngot:\n%s", want, got)
 	}
@@ -530,14 +527,13 @@ func TestWorkspace_createAndShow(t *testing.T) {
 	}
 
 	selCmd := &WorkspaceSelectCommand{}
-	ui := testUiWrapped(t)
+	view, done = testView(t)
 	selCmd.Meta = Meta{
-		Ui:         ui,
 		View:       view,
 		WorkingDir: workdir.NewDir("."),
 	}
 	if code := selCmd.Run(env); code != 0 {
-		t.Fatalf("bad: %d\n\n%s", code, ui.ErrorWriter)
+		t.Fatalf("bad: %d\n\n%s", code, done(t).All())
 	}
 
 	showCmd = &WorkspaceShowCommand{}
@@ -834,22 +830,25 @@ func TestWorkspace_deleteRejectsEmptyString(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ui := testUiWrapped(t)
-	view, _ := testView(t)
+	view, done := testView(t)
 	delCmd := &WorkspaceDeleteCommand{
 		Meta: Meta{
-			Ui:         ui,
 			View:       view,
 			WorkingDir: workdir.NewDir("."),
 		},
 	}
 
 	// delete the workspace
-	if code := delCmd.Run([]string{workspace}); code != cli.RunResultHelp {
-		t.Fatalf("expected code %d but got %d. Output: %s", cli.RunResultHelp, code, ui.OutputWriter)
+	args := []string{
+		"-no-color",
+		workspace,
 	}
-	if !strings.Contains(string(ui.ErrorWriter.Bytes()), "got an empty string") {
-		t.Fatalf("expected error to include \"got an empty string\" but was missing, got: %s", ui.ErrorWriter)
+	if code := delCmd.Run(args); code == 0 {
+		t.Fatalf("expected code 1 but got %d. Output: %s", code, done(t).All())
+	}
+	output := done(t)
+	if !strings.Contains(output.Stderr(), "got an empty string") {
+		t.Fatalf("expected error to include \"got an empty string\" but was missing, got: %s", output.Stderr())
 	}
 }
 
@@ -899,20 +898,20 @@ func TestWorkspace_deleteWithState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ui := testUiWrapped(t)
-	view, _ := testView(t)
+	view, done := testView(t)
 	delCmd := &WorkspaceDeleteCommand{
 		Meta: Meta{
-			Ui:         ui,
 			View:       view,
 			WorkingDir: workdir.NewDir("."),
 		},
 	}
 	args := []string{"test"}
 	if code := delCmd.Run(args); code == 0 {
-		t.Fatalf("expected failure without -force.\noutput: %s", ui.OutputWriter)
+		t.Fatalf("expected failure without -force.\noutput: %s", done(t).All())
 	}
-	gotStderr := ui.ErrorWriter.String()
+
+	output := done(t)
+	gotStderr := output.Stderr()
 	if want, got := `Workspace "test" is currently tracking the following resource instances`, gotStderr; !strings.Contains(got, want) {
 		t.Errorf("missing expected error message\nwant substring: %s\ngot:\n%s", want, got)
 	}
@@ -920,12 +919,12 @@ func TestWorkspace_deleteWithState(t *testing.T) {
 		t.Errorf("error message doesn't mention the remaining instance\nwant substring: %s\ngot:\n%s", want, got)
 	}
 
-	ui = testUiWrapped(t)
-	delCmd.Meta.Ui = ui
+	view, done = testView(t)
+	delCmd.Meta.View = view
 
 	args = []string{"-force", "test"}
 	if code := delCmd.Run(args); code != 0 {
-		t.Fatalf("failure: %s", ui.ErrorWriter)
+		t.Fatalf("failure: %s", done(t).All())
 	}
 
 	if _, err := os.Stat(filepath.Join(local.DefaultWorkspaceDir, "test")); !os.IsNotExist(err) {
@@ -962,29 +961,25 @@ func TestWorkspace_cannotDeleteDefaultWorkspace(t *testing.T) {
 	// Select the non-default "test" workspace
 	selectCmd := &WorkspaceSelectCommand{}
 	args := []string{"test"}
-	ui := testUiWrapped(t)
-	view, _ := testView(t)
+	view, done := testView(t)
 	selectCmd.Meta = Meta{
-		Ui:         ui,
 		View:       view,
 		WorkingDir: workdir.NewDir("."),
 	}
 	if code := selectCmd.Run(args); code != 0 {
-		t.Fatalf("bad: %d\n\n%s", code, ui.ErrorWriter)
+		t.Fatalf("bad: %d\n\n%s", code, done(t).All())
 	}
 
 	// Assert there is a default and "test" workspace, and "test" is selected
 	listCmd := &WorkspaceListCommand{}
-	ui = testUiWrapped(t)
-	view, done := testView(t)
+	view, done = testView(t)
 	listCmd.Meta = Meta{
-		Ui:         ui,
 		View:       view,
 		WorkingDir: workdir.NewDir("."),
 	}
 
 	if code := listCmd.Run(nil); code != 0 {
-		t.Fatalf("bad: %d\n\n%s", code, ui.ErrorWriter)
+		t.Fatalf("bad: %d\n\n%s", code, done(t).All())
 	}
 
 	output := done(t)
@@ -996,43 +991,41 @@ func TestWorkspace_cannotDeleteDefaultWorkspace(t *testing.T) {
 	}
 
 	// Attempt to delete the default workspace (not forced)
-	ui = testUiWrapped(t)
+	view, done = testView(t)
 	delCmd := &WorkspaceDeleteCommand{
 		Meta: Meta{
-			Ui:         ui,
 			View:       view,
 			WorkingDir: workdir.NewDir("."),
 		},
 	}
 	args = []string{"default"}
 	if code := delCmd.Run(args); code != 1 {
-		t.Fatalf("expected failure when trying to delete the default workspace.\noutput: %s", ui.OutputWriter)
+		t.Fatalf("expected failure when trying to delete the default workspace.\noutput: %s", done(t).All())
 	}
 
 	// User should be prevented from deleting the default workspace despite:
 	// * the state being empty
 	// * default not being the selected workspace
-	gotStderr := ui.ErrorWriter.String()
+	gotStderr := done(t).Stderr()
 	if want, got := `Cannot delete the default workspace`, gotStderr; !strings.Contains(got, want) {
 		t.Errorf("missing expected error message\nwant substring: %s\ngot:\n%s", want, got)
 	}
 
 	// Attempt to force delete the default workspace
-	ui = testUiWrapped(t)
+	view, done = testView(t)
 	delCmd = &WorkspaceDeleteCommand{
 		Meta: Meta{
-			Ui:         ui,
 			View:       view,
 			WorkingDir: workdir.NewDir("."),
 		},
 	}
 	args = []string{"-force", "default"}
 	if code := delCmd.Run(args); code != 1 {
-		t.Fatalf("expected failure when trying to delete the default workspace.\noutput: %s", ui.OutputWriter)
+		t.Fatalf("expected failure when trying to delete the default workspace.\noutput: %s", done(t).All())
 	}
 
 	// Outcome should be the same even when forcing
-	gotStderr = ui.ErrorWriter.String()
+	gotStderr = done(t).Stderr()
 	if want, got := `Cannot delete the default workspace`, gotStderr; !strings.Contains(got, want) {
 		t.Errorf("missing expected error message\nwant substring: %s\ngot:\n%s", want, got)
 	}
@@ -1117,11 +1110,9 @@ func TestWorkspace_envCommandDeprecationWarnings(t *testing.T) {
 	}
 
 	// Assert `terraform env select "default"` returns expected deprecation warning
-	ui := testUiWrapped(t)
-	view, _ = testView(t)
+	view, done = testView(t)
 	selectCmd := &WorkspaceSelectCommand{
 		Meta: Meta{
-			Ui:         ui,
 			View:       view,
 			WorkingDir: workdir.NewDir("."),
 		},
@@ -1130,12 +1121,13 @@ func TestWorkspace_envCommandDeprecationWarnings(t *testing.T) {
 	defaultWorkspace := "default"
 	args = []string{defaultWorkspace}
 	if code := selectCmd.Run(args); code != 0 {
-		t.Fatalf("bad: %d\n\n%s", code, ui.ErrorWriter)
+		t.Fatalf("bad: %d\n\n%s", code, done(t).All())
 	}
-	if !strings.Contains(ui.OutputWriter.String(), expectedWarning) {
+	output := done(t)
+	if !strings.Contains(output.Stdout(), expectedWarning) {
 		t.Fatalf("expected the command to return a warning, but it was missing.\nwanted: %s\ngot: %s",
 			expectedWarning,
-			ui.OutputWriter.String(),
+			output.All(),
 		)
 	}
 
@@ -1150,18 +1142,18 @@ func TestWorkspace_envCommandDeprecationWarnings(t *testing.T) {
 	}
 	args = []string{}
 	if code := listCmd.Run(args); code != 0 {
-		t.Fatalf("bad: %d\n\n%s", code, ui.ErrorWriter)
+		t.Fatalf("bad: %d\n\n%s", code, done(t).All())
 	}
-	output := done(t)
+	output = done(t)
 	if !strings.Contains(output.Stdout(), expectedWarning) {
 		t.Fatalf("expected the command to return a warning, but it was missing.\nwanted: %s\ngot: %s",
 			expectedWarning,
-			output.Stdout(),
+			output.All(),
 		)
 	}
 
 	// Assert `terraform env list -json` returns expected deprecation warning
-	ui = testUiWrapped(t)
+	ui := testUiWrapped(t)
 	view, done = testView(t)
 	listCmd = &WorkspaceListCommand{
 		Meta: Meta{
@@ -1185,11 +1177,9 @@ func TestWorkspace_envCommandDeprecationWarnings(t *testing.T) {
 	}
 
 	// Assert `terraform env delete` returns expected deprecation warning
-	ui = testUiWrapped(t)
-	view, _ = testView(t)
+	view, done = testView(t)
 	deleteCmd := &WorkspaceDeleteCommand{
 		Meta: Meta{
-			Ui:         ui,
 			View:       view,
 			WorkingDir: workdir.NewDir("."),
 		},
@@ -1197,12 +1187,13 @@ func TestWorkspace_envCommandDeprecationWarnings(t *testing.T) {
 	}
 	args = []string{newWorkspace}
 	if code := deleteCmd.Run(args); code != 0 {
-		t.Fatalf("bad: %d\n\n%s", code, ui.ErrorWriter)
+		t.Fatalf("bad: %d\n\n%s", code, done(t).All())
 	}
-	if !strings.Contains(ui.OutputWriter.String(), expectedWarning) {
+	output = done(t)
+	if !strings.Contains(output.Stdout(), expectedWarning) {
 		t.Fatalf("expected the command to return a warning, but it was missing.\nwanted: %s\ngot: %s",
 			expectedWarning,
-			ui.OutputWriter.String(),
+			output.All(),
 		)
 	}
 }
@@ -1270,45 +1261,51 @@ func TestWorkspace_extraArgError(t *testing.T) {
 	}
 
 	// Select
-	meta, ui, _, _ := newMeta(false)
+	meta, _, _, done = newMeta(false)
 	selectCmd := &WorkspaceSelectCommand{
 		Meta: meta,
 	}
-	args = []string{"default", "extra-arg"} // The select subcommand only accepts a single argument, so this should error
-	if code := selectCmd.Run(args); code != cli.RunResultHelp {
-		t.Fatalf("bad: %d\n\n%s", code, ui.ErrorWriter)
+	args = []string{
+		"-no-color",
+		"default",
+		"extra-arg", // The select subcommand only accepts a single argument, so this should error
 	}
-	expectedError = "\nError: Expected a single argument: NAME.\n\n\n"
-	if ui.ErrorWriter.String() != expectedError {
-		t.Fatalf("expected error to include %s but was missing, got: %s", expectedError, ui.ErrorWriter.String())
+	if code := selectCmd.Run(args); code == 0 {
+		t.Fatalf("bad: %d\n\n%s", code, done(t).All())
+	}
+	expectedError = "\nError: Expected a single argument: NAME.\n\n"
+	if done(t).Stderr() != expectedError {
+		t.Fatalf("expected error to include %s but was missing, got: %s", expectedError, done(t).Stderr())
 	}
 
 	// Delete
-	meta, ui, _, _ = newMeta(false)
+	meta, _, _, done = newMeta(false)
 	deleteCmd := &WorkspaceDeleteCommand{
 		Meta: meta,
 	}
-	args = []string{"default", "extra-arg"} // The delete subcommand only accepts a single argument, so this should error
-	if code := deleteCmd.Run(args); code != cli.RunResultHelp {
-		t.Fatalf("bad: %d\n\n%s", code, ui.ErrorWriter)
+	args = []string{
+		"-no-color",
+		"default",
+		"extra-arg", // The delete subcommand only accepts a single argument, so this should error
 	}
-	expectedError = "\nError: Expected a single argument: NAME.\n\n\n"
-	if ui.ErrorWriter.String() != expectedError {
-		t.Fatalf("expected error to include %s but was missing, got: %s", expectedError, ui.ErrorWriter.String())
+	if code := deleteCmd.Run(args); code == 0 {
+		t.Fatalf("bad: %d\n\n%s", code, done(t).All())
+	}
+	expectedError = "\nError: Expected a single argument: NAME.\n\n"
+	if done(t).Stderr() != expectedError {
+		t.Fatalf("expected error to include %s but was missing, got: %s", expectedError, done(t).Stderr())
 	}
 }
 
 // Test human output from commands, with color enabled or disabled
 func TestWorkspace_humanOutput(t *testing.T) {
-	newMeta := func(colourEnabled bool) (Meta, *tfui.WrappedMockUi, *views.View, func(t *testing.T) *terminal.TestOutput) {
-		ui := testUiWrapped(t)
+	newMeta := func(colourEnabled bool) (Meta, *views.View, func(t *testing.T) *terminal.TestOutput) {
 		view, done := testView(t)
 		return Meta{
-			Ui:         ui,
 			View:       view,
 			Color:      colourEnabled,
 			WorkingDir: workdir.NewDir("."),
-		}, ui, view, done
+		}, view, done
 	}
 
 	// Create a temporary working directory that is empty
@@ -1321,7 +1318,7 @@ func TestWorkspace_humanOutput(t *testing.T) {
 	// Assert output from creating a workspace with color enabled
 	for _, env := range envsSet1 {
 		useColor := true
-		meta, _, _, done := newMeta(useColor)
+		meta, _, done := newMeta(useColor)
 		newCmd := &WorkspaceNewCommand{
 			Meta: meta,
 		}
@@ -1338,7 +1335,7 @@ func TestWorkspace_humanOutput(t *testing.T) {
 	// Assert output from creating a workspace with color disabled
 	for _, env := range envsSet2 {
 		useColor := false
-		meta, _, _, done := newMeta(useColor)
+		meta, _, done := newMeta(useColor)
 		newCmd := &WorkspaceNewCommand{
 			Meta: meta,
 		}
@@ -1361,7 +1358,7 @@ func TestWorkspace_humanOutput(t *testing.T) {
 
 	// Assert output from listing workspaces with color enabled
 	useColor := true
-	meta, _, _, done := newMeta(useColor)
+	meta, _, done := newMeta(useColor)
 	listCmd := &WorkspaceListCommand{
 		Meta: meta,
 	}
@@ -1376,7 +1373,7 @@ func TestWorkspace_humanOutput(t *testing.T) {
 
 	// Assert output from listing workspaces with color disabled
 	useColor = false
-	meta, _, _, done = newMeta(useColor)
+	meta, _, done = newMeta(useColor)
 	listCmd = &WorkspaceListCommand{
 		Meta: meta,
 	}
@@ -1391,7 +1388,7 @@ func TestWorkspace_humanOutput(t *testing.T) {
 
 	// Assert output from showing the current workspace with color enabled
 	useColor = true
-	meta, _, _, done = newMeta(useColor)
+	meta, _, done = newMeta(useColor)
 	showCmd := &WorkspaceShowCommand{
 		Meta: meta,
 	}
@@ -1406,7 +1403,7 @@ func TestWorkspace_humanOutput(t *testing.T) {
 
 	// Assert output from showing the current workspace with color disabled
 	useColor = false
-	meta, _, _, done = newMeta(useColor)
+	meta, _, done = newMeta(useColor)
 	showCmd = &WorkspaceShowCommand{
 		Meta: meta,
 	}
@@ -1421,15 +1418,15 @@ func TestWorkspace_humanOutput(t *testing.T) {
 
 	// Assert output from selecting a workspace with color enabled
 	useColor = true
-	meta, ui, _, _ := newMeta(useColor)
+	meta, _, done = newMeta(useColor)
 	selectCmd := &WorkspaceSelectCommand{
 		Meta: meta,
 	}
 	args := []string{"test_a"}
 	if code := selectCmd.Run(args); code != 0 {
-		t.Fatalf("bad: %d\n\n%s", code, ui.ErrorWriter)
+		t.Fatalf("bad: %d\n\n%s", code, done(t).All())
 	}
-	actual = ui.OutputWriter.String()
+	actual = done(t).Stdout()
 	expectedOutput = "\x1b[0m\x1b[32mSwitched to workspace \"test_a\".\x1b[0m\n"
 	if actual != expectedOutput {
 		t.Fatalf("want: %s\ngot: %s", expectedOutput, actual)
@@ -1437,15 +1434,18 @@ func TestWorkspace_humanOutput(t *testing.T) {
 
 	// Assert output from selecting a workspace with color disabled
 	useColor = false
-	meta, ui, _, _ = newMeta(useColor)
+	meta, _, done = newMeta(useColor)
 	selectCmd = &WorkspaceSelectCommand{
 		Meta: meta,
 	}
-	args = []string{"test_b"}
-	if code := selectCmd.Run(args); code != 0 {
-		t.Fatalf("bad: %d\n\n%s", code, ui.ErrorWriter)
+	args = []string{
+		"-no-color",
+		"test_b",
 	}
-	actual = ui.OutputWriter.String()
+	if code := selectCmd.Run(args); code != 0 {
+		t.Fatalf("bad: %d\n\n%s", code, done(t).All())
+	}
+	actual = done(t).Stdout()
 	expectedOutput = "Switched to workspace \"test_b\".\n"
 	if actual != expectedOutput {
 		t.Fatalf("want: %s\ngot: %s", expectedOutput, actual)
@@ -1453,15 +1453,17 @@ func TestWorkspace_humanOutput(t *testing.T) {
 
 	// Assert output from deleting a workspace with color enabled
 	useColor = true
-	meta, ui, _, _ = newMeta(useColor)
+	meta, _, done = newMeta(useColor)
 	deleteCmd := &WorkspaceDeleteCommand{
 		Meta: meta,
 	}
-	args = []string{"test_c"}
-	if code := deleteCmd.Run(args); code != 0 {
-		t.Fatalf("bad: %d\n\n%s", code, ui.ErrorWriter)
+	args = []string{
+		"test_c",
 	}
-	actual = ui.OutputWriter.String()
+	if code := deleteCmd.Run(args); code != 0 {
+		t.Fatalf("bad: %d\n\n%s", code, done(t).All())
+	}
+	actual = done(t).Stdout()
 	expectedOutput = "\x1b[0m\x1b[32mDeleted workspace \"test_c\"!\x1b[0m\n"
 	if actual != expectedOutput {
 		t.Fatalf("want: %s\ngot: %s", expectedOutput, actual)
@@ -1469,15 +1471,18 @@ func TestWorkspace_humanOutput(t *testing.T) {
 
 	// Assert output from deleting a workspace with color disabled
 	useColor = false
-	meta, ui, _, _ = newMeta(useColor)
+	meta, _, done = newMeta(useColor)
 	deleteCmd = &WorkspaceDeleteCommand{
 		Meta: meta,
 	}
-	args = []string{"test_d"}
-	if code := deleteCmd.Run(args); code != 0 {
-		t.Fatalf("bad: %d\n\n%s", code, ui.ErrorWriter)
+	args = []string{
+		"-no-color",
+		"test_d",
 	}
-	actual = ui.OutputWriter.String()
+	if code := deleteCmd.Run(args); code != 0 {
+		t.Fatalf("bad: %d\n\n%s", code, done(t).All())
+	}
+	actual = done(t).Stdout()
 	expectedOutput = "Deleted workspace \"test_d\"!\n"
 	if actual != expectedOutput {
 		t.Fatalf("want: %s\ngot: %s", expectedOutput, actual)
@@ -1485,32 +1490,35 @@ func TestWorkspace_humanOutput(t *testing.T) {
 
 	// Assert error output from deleting a non-existent workspace with color enabled
 	useColor = true
-	meta, ui, _, _ = newMeta(useColor)
+	meta, _, done = newMeta(useColor)
 	deleteCmd = &WorkspaceDeleteCommand{
 		Meta: meta,
 	}
 	args = []string{"foobar"}
 	if code := deleteCmd.Run(args); code != 1 {
-		t.Fatalf("expected error but got code %d:\n\n%s\n\n%s", code, ui.OutputWriter, ui.ErrorWriter)
+		t.Fatalf("expected error but got code %d:\n\n%s", code, done(t).All())
 	}
-	actual = ui.ErrorWriter.String()
-	expectedOutput = "\x1b[31mWorkspace \"foobar\" doesn't exist.\n\nYou can create this workspace with the \"new\" subcommand \nor include the \"-or-create\" flag with the \"select\" subcommand.\x1b[0m\x1b[0m\n"
+	actual = done(t).Stderr()
+	expectedOutput = "\x1b[31m╷\x1b[0m\x1b[0m\n\x1b[31m│\x1b[0m \x1b[0m\x1b[1m\x1b[31mError: \x1b[0m\x1b[0m\x1b[1mWorkspace \"foobar\" doesn't exist.\n\x1b[31m│\x1b[0m \x1b[0m\n\x1b[31m│\x1b[0m \x1b[0mYou can create this workspace with the \"new\" subcommand \n\x1b[31m│\x1b[0m \x1b[0mor include the \"-or-create\" flag with the \"select\" subcommand.\x1b[0m\n\x1b[31m│\x1b[0m \x1b[0m\n\x1b[31m│\x1b[0m \x1b[0m\x1b[0m\n\x1b[31m╵\x1b[0m\x1b[0m\n"
 	if actual != expectedOutput {
 		t.Fatalf("want: %s\ngot: %s", expectedOutput, actual)
 	}
 
 	// Assert error output from deleting a non-existent workspace with color disabled
 	useColor = false
-	meta, ui, _, _ = newMeta(useColor)
+	meta, _, done = newMeta(useColor)
 	deleteCmd = &WorkspaceDeleteCommand{
 		Meta: meta,
 	}
-	args = []string{"foobar"}
-	if code := deleteCmd.Run(args); code != 1 {
-		t.Fatalf("expected error but got code %d:\n\n%s\n\n%s", code, ui.OutputWriter, ui.ErrorWriter)
+	args = []string{
+		"-no-color",
+		"foobar",
 	}
-	actual = ui.ErrorWriter.String()
-	expectedOutput = "Workspace \"foobar\" doesn't exist.\n\nYou can create this workspace with the \"new\" subcommand \nor include the \"-or-create\" flag with the \"select\" subcommand.\n"
+	if code := deleteCmd.Run(args); code != 1 {
+		t.Fatalf("expected error but got code %d:\n\n%s", code, done(t).All())
+	}
+	actual = done(t).Stderr()
+	expectedOutput = "\nError: Workspace \"foobar\" doesn't exist.\n\nYou can create this workspace with the \"new\" subcommand \nor include the \"-or-create\" flag with the \"select\" subcommand.\n\n"
 	if actual != expectedOutput {
 		t.Fatalf("want: %s\ngot: %s", expectedOutput, actual)
 	}

@@ -370,9 +370,11 @@ func TestTest_Runs(t *testing.T) {
 		},
 		"ephemeral_input_with_error": {
 			expectedOut: []string{"Error message refers to ephemeral values", "1 passed, 1 failed."},
-			expectedErr: []string{"Test assertion failed",
+			expectedErr: []string{
+				"Test assertion failed",
 				`│ - "(ephemeral value)"
-    │ + "bar"`},
+    │ + "bar"`,
+			},
 			code: 1,
 		},
 		"ephemeral_resource": {
@@ -439,6 +441,14 @@ func TestTest_Runs(t *testing.T) {
 		},
 		"ephemeral_output_referenced": {
 			code: 0,
+		},
+		"deprecated_output": {
+			code: 0,
+			expectedOut: []string{
+				"3 passed, 0 failed.",
+				"Deprecated value used",
+				"This output is deprecated!",
+			},
 		},
 		"no-tests": {
 			code: 0,
@@ -1775,7 +1785,8 @@ func TestTest_ParallelTeardown(t *testing.T) {
 						addrs.NewDefaultProvider("test"): func() (providers.Interface, error) {
 							return pInst(), nil
 						},
-					}},
+					},
+				},
 				Ui:             ui,
 				View:           view,
 				Streams:        initStreams,
@@ -1900,10 +1911,11 @@ func TestTest_DoubleInterrupt(t *testing.T) {
 
 		c.Run(nil)
 	})
-	output := done(t).All()
 
-	if !strings.Contains(output, "Two interrupts received") {
-		t.Errorf("output didn't produce the right output:\n\n%s", output)
+	output := done(t)
+
+	if !strings.Contains(output.Stderr(), "Two interrupts received") {
+		t.Errorf("output didn't produce the right output:\n\nstdout:\n%s\nstderr:\n%s", output.Stdout(), output.Stderr())
 	}
 
 	cleanupMessage := `Terraform was interrupted while executing main.tftest.hcl, and may not have
@@ -1917,8 +1929,8 @@ test:
 
 	// It's really important that the above message is printed, so we're testing
 	// for it specifically and making sure it contains all the resources.
-	if !strings.Contains(output, cleanupMessage) {
-		t.Errorf("output didn't produce the right output:\n\n%s", output)
+	if !strings.Contains(output.Stderr(), cleanupMessage) {
+		t.Errorf("output didn't produce the right output:\n\nstdout:\n%s\nstderr:\n%s", output.Stdout(), output.Stderr())
 	}
 
 	// This time the test command shouldn't have cleaned up the resource because
@@ -3079,7 +3091,6 @@ can remove the provider configuration again.
 
 	for file, tc := range tcs {
 		t.Run(file, func(t *testing.T) {
-
 			td := t.TempDir()
 			testCopyDir(t, testFixturePath(path.Join("test", file)), td)
 			t.Chdir(td)
@@ -3387,7 +3398,6 @@ func TestTest_SkipCleanup(t *testing.T) {
 	}
 
 	t.Run("skipped resources should not be deleted", func(t *testing.T) {
-
 		expected := `
 Warning: Duplicate "skip_cleanup" block
 
@@ -3491,7 +3501,6 @@ func TestTest_SkipCleanupWithRunDependencies(t *testing.T) {
 	}
 
 	t.Run("skipped resources should not be deleted", func(t *testing.T) {
-
 		expected := `main.tftest.hcl... in progress
   run "test"... pass
   run "test_two"... pass
@@ -3665,7 +3674,6 @@ func TestTest_SkipCleanup_JSON(t *testing.T) {
 	}
 
 	t.Run("skipped resources should not be deleted", func(t *testing.T) {
-
 		expected := []string{
 			`{"@level":"warn","@message":"Warning: Duplicate \"skip_cleanup\" block","@module":"terraform.ui","diagnostic":{"detail":"The run \"test_three\" has a skip_cleanup attribute set, but shares state with an earlier run \"test_two\" that also has skip_cleanup set. The later run takes precedence, and this attribute is ignored for the earlier run.","range":{"end":{"byte":163,"column":15,"line":15},"filename":"main.tftest.hcl","start":{"byte":151,"column":3,"line":15}},"severity":"warning","snippet":{"code":"  skip_cleanup = true","context":"run \"test_three\"","highlight_end_offset":14,"highlight_start_offset":2,"start_line":15,"values":[]},"summary":"Duplicate \"skip_cleanup\" block"},"type":"diagnostic"}`,
 			`{"@level":"info","@message":"Found 1 file and 5 run blocks","@module":"terraform.ui","test_abstract":{"main.tftest.hcl":["test","test_two","test_three","test_four","test_five"]},"type":"test_abstract"}`,
@@ -3755,7 +3763,6 @@ func TestTest_SkipCleanup_FileLevelFlag(t *testing.T) {
 	}
 
 	t.Run("skipped resources should not be deleted", func(t *testing.T) {
-
 		expected := `main.tftest.hcl... in progress
   run "test"... pass
   run "test_two"... pass
@@ -4392,7 +4399,6 @@ not.
 }
 
 func TestTest_UnknownAndNulls(t *testing.T) {
-
 	tcs := map[string]struct {
 		code   int
 		stdout string
@@ -4554,7 +4560,6 @@ operation, and the specified output value is only known after apply.
 			}
 		})
 	}
-
 }
 
 func TestTest_SensitiveInputValues(t *testing.T) {
@@ -5015,6 +5020,63 @@ permission denied..
 	}
 }
 
+func TestTest_DeprecatedValueInFailedAssertion(t *testing.T) {
+	td := t.TempDir()
+	testCopyDir(t, testFixturePath(path.Join("test", "deprecated_value_in_assertion")), td)
+	t.Chdir(td)
+
+	provider := testing_command.NewProvider(nil)
+
+	streams, done := terminal.StreamsForTesting(t)
+
+	meta := Meta{
+		testingOverrides: metaOverridesForProvider(provider.Provider),
+		Ui:               testUiWrapped(t),
+		View:             views.NewView(streams),
+		Streams:          streams,
+		ProviderSource:   newMockProviderSource(t, map[string][]string{"test": {"1.0.0"}}),
+	}
+
+	init := &InitCommand{
+		Meta: meta,
+	}
+	output := done(t)
+	if code := init.Run([]string{}); code != 0 {
+		t.Fatalf("expected status code 0 but got %d: %s", code, output.All())
+	}
+
+	// Reset the streams for the next command.
+	streams, done = terminal.StreamsForTesting(t)
+	meta.Streams = streams
+	meta.View = views.NewView(streams)
+
+	command := &TestCommand{
+		Meta: meta,
+	}
+
+	code := command.Run([]string{"-no-color"})
+	output = done(t)
+
+	if code != 1 {
+		t.Errorf("expected status code 1 but got %d: %s", code, output.All())
+	}
+
+	expectedOut := `main.tftest.hcl... in progress
+  run "failing_assertion_on_deprecated_value"... fail
+main.tftest.hcl... tearing down
+main.tftest.hcl... fail
+
+Failure! 0 passed, 1 failed.
+`
+	if diff := cmp.Diff(output.Stdout(), expectedOut); len(diff) > 0 {
+		t.Errorf("\nexpected: \n%s\ngot: %s\ndiff: %s", expectedOut, output.All(), diff)
+	}
+
+	if !strings.Contains(output.Stderr(), "Test assertion failed") {
+		t.Errorf("expected stderr to report a failed assertion, got:\n%s", output.Stderr())
+	}
+}
+
 // TestTest_ValidateBackendConfiguration tests validation of how backends are declared in test files:
 // * it's not valid to re-use the same backend config (i.e the same state file)
 // * it's not valid to use a deprecated backend type
@@ -5268,7 +5330,9 @@ test_resource_id = %s`, resourceId, resourceId)
 				"apply_fail":           cty.False,
 				"destroy_wait_seconds": cty.NullVal(cty.Number),
 				"defer":                cty.NullVal(cty.Bool),
-			})},
+				"deprecated":           cty.NullVal(cty.String),
+			}),
+		},
 	}
 	provider := testing_command.NewProvider(resourceStore)
 
@@ -5365,7 +5429,6 @@ func TestTest_UseOfBackends_whenStateArtifactsAreMade(t *testing.T) {
 
 	for tn, tc := range cases {
 		t.Run(tn, func(t *testing.T) {
-
 			// SETUP
 			td := t.TempDir()
 			testCopyDir(t, testFixturePath(path.Join("test", "valid-use-local-backend/no-prior-state")), td)
@@ -5530,7 +5593,6 @@ func TestTest_UseOfBackends_validatesUseOfSkipCleanup(t *testing.T) {
 			if provider.ResourceCount() > 0 {
 				t.Fatalf("should have deleted all resources on completion but left %v", provider.ResourceString())
 			}
-
 		})
 	}
 }
@@ -6041,7 +6103,6 @@ func TestTest_TeardownOrder(t *testing.T) {
 						setupTeardownStart = parsedTime
 					}
 				}
-
 			} else {
 				if ts, ok := obj["@timestamp"].(string); ok {
 					parsedTime, _ := time.Parse(time.RFC3339, ts)
